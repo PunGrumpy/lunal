@@ -67,9 +67,12 @@ interface Session {
   viewer: Viewer | null
   /** When core was last told someone typed in it straight. */
   activeAt: number
+  /** Bumps on each open for this id so deferred typing can't hit a later shell. */
+  generation: number
 }
 
 const sessions = new Map<string, Session>()
+let sessionGeneration = 0
 /** The link to core, once registered. */
 let core: Rpc | null = null
 
@@ -212,16 +215,27 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
  * gone and the shell has shown its prompt. With `enter` it runs; without, it
  * waits at the prompt for the user.
  */
-const typeWhenReady = async (id: string, command: string, enter: boolean, waitFor: string | undefined) => {
+const typeWhenReady = async (id: string, command: string, enter: boolean, waitFor: string | undefined, generation: number) => {
   if (waitFor) {
     const until = Date.now() + WAIT_FOR_MAX_MS
-    while (existsSync(waitFor) && Date.now() < until && sessions.has(id)) await sleep(1000)
+    while (existsSync(waitFor) && Date.now() < until) {
+      const session = sessions.get(id)
+      if (!session || session.generation !== generation) return
+      await sleep(1000)
+    }
   }
   // Its prompt: a note of its folder, which bash writes there (or, for sh, a moment).
   const until = Date.now() + 15_000
-  while (sessions.has(id) && !readNote(id, 'cwd') && Date.now() < until) await sleep(100)
+  while (Date.now() < until) {
+    const session = sessions.get(id)
+    if (!session || session.generation !== generation) return
+    if (readNote(id, 'cwd')) break
+    await sleep(100)
+  }
   await sleep(150)
-  sessions.get(id)?.terminal.write(enter ? `${command}\r` : command)
+  const session = sessions.get(id)
+  if (!session || session.generation !== generation) return
+  session.terminal.write(enter ? `${command}\r` : command)
 }
 
 /**
@@ -327,12 +341,12 @@ export const registerTerminal = (rpc: Rpc) => {
     if (params.once === true && opened.has(id)) return { pid: null, skipped: true }
     if (sessions.has(id)) throw new MethodError('exists', 'A terminal with that id is already open.')
     if (sessions.size >= MAX_TERMINALS) throw new MethodError('too_many', `Up to ${MAX_TERMINALS} terminals at once.`)
-    opened.add(id)
 
     const state = statePath(id)
     for (const which of ['cwd', 'cmd']) writeFileSync(`${state}.${which}`, '')
     // A folder that isn't there (any more) would stop the shell starting.
     const folder = cwd && existsSync(cwd) ? cwd : homedir()
+    const generation = ++sessionGeneration
     const proc = Bun.spawn(shell(), {
       cwd: folder,
       env: { ...process.env, ...env, TERM: 'xterm-256color', COLORTERM: 'truecolor', LUNAL_TERMINAL_STATE: state },
@@ -353,6 +367,7 @@ export const registerTerminal = (rpc: Rpc) => {
         },
       },
     })
+    opened.add(id)
     const seeded = history ? [new Uint8Array(Buffer.from(history, 'base64'))] : []
     sessions.set(id, {
       proc,
@@ -365,8 +380,9 @@ export const registerTerminal = (rpc: Rpc) => {
       kind,
       viewer: null,
       activeAt: 0,
+      generation,
     })
-    if (run) void typeWhenReady(id, run, enter, waitFor)
+    if (run) void typeWhenReady(id, run, enter, waitFor, generation)
     void proc.exited.then((exitCode) => {
       // Closed by us (close or a dropped link) is no news to core.
       const session = sessions.get(id)
@@ -401,9 +417,13 @@ export const registerTerminal = (rpc: Rpc) => {
 
   rpc.on('terminal.attach', async (raw) => {
     const params = p.object(raw)
-    const session = sessions.get(p.string(params, 'id', 64))
+    const id = p.string(params, 'id', 64)
+    const session = sessions.get(id)
     if (!session) throw new MethodError('not_found', 'No such terminal.')
-    resize(session, p.int(params, 'cols', 10, 500), p.int(params, 'rows', 5, 200))
+    dropOutput(id)
+    const cols = p.int(params, 'cols', 10, 500)
+    const rows = p.int(params, 'rows', 5, 200)
+    if (session.cols !== cols || session.rows !== rows) resize(session, cols, rows)
     return { pid: session.proc.pid, data: Buffer.concat(session.chunks).toString('base64') }
   })
 
