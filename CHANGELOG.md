@@ -8,6 +8,8 @@ The landing page's changelog (`/changelog`) is built from this file: each releas
 
 ## web 0.1.0-beta.36 - 2026-12-26
 
+- Preview apps that send `Authorization` on WebSocket connections keep working; the desktop stream still uses its ticket.
+- Previews disconnect when the server shuts down instead of waiting for the sandbox link to drop.
 - The students page at lunal.cloud/students is easier to follow: who can get the free year, what you need, two ways to verify, and how to renew.
 - Searching old threads for a word in a message is faster on large histories.
 - Self-hosted Postgres on localhost can use more than one connection. The built-in development database still uses one.
