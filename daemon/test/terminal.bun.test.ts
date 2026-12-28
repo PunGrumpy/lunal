@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { Rpc } from '../src/rpc.ts'
-import { registerTerminal } from '../src/terminal.ts'
+import { registerTerminal, viewTerminal } from '../src/terminal.ts'
 
 const rpc = new Rpc()
 registerTerminal(rpc)
@@ -84,6 +84,48 @@ describe('terminal.attach', () => {
       return
     }
     throw new Error('could not attach with replayed bytes left un-flushed and not re-emitted on terminal.data')
+  }, 30_000)
+
+  test('flushes pending outbox bytes to a direct viewer on attach without terminal.data replay', async () => {
+    const id = `direct-${randomUUID()}`
+    expect(await open(id)).toMatchObject({ ok: true })
+    await waitForCwd(id)
+    const viewerChunks: Uint8Array[] = []
+    const direct = viewTerminal(id, {
+      output: (chunk) => viewerChunks.push(chunk),
+      close: () => {},
+    })
+    expect(direct).not.toBeNull()
+    rpc.notify('terminal.input', { id, data: 'printf "p"\r' })
+    await Bun.sleep(20)
+    const viewerText = () => Buffer.concat(viewerChunks).toString('utf8')
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const left = `dir${randomUUID().slice(0, 6)}`
+      const right = randomUUID().slice(0, 6)
+      const marker = `${left}${right}`
+      rpc.notify('terminal.input', { id, data: `printf '%s%s\\n' ${left} ${right}\r` })
+      const until = Date.now() + 3_000
+      let attached: Awaited<ReturnType<Rpc['call']>> | null = null
+      while (Date.now() < until) {
+        if (!(await shellHistory(id)).includes(marker)) {
+          await Bun.sleep(1)
+          continue
+        }
+        if (eventText(terminalEvents).includes(marker) || viewerText().includes(marker)) break
+        terminalEvents.length = 0
+        attached = await rpc.call('terminal.attach', { id, cols: 80, rows: 24 })
+        break
+      }
+      if (!attached?.ok) continue
+      expect(viewerText()).toContain(marker)
+      const replay = Buffer.from((attached.result as { data: string }).data, 'base64').toString('utf8')
+      expect(replay).toContain(marker)
+      await Bun.sleep(30)
+      expect(eventText(terminalEvents).includes(marker)).toBe(false)
+      direct!.detach()
+      return
+    }
+    throw new Error('could not attach with pending outbox bytes for a direct viewer')
   }, 30_000)
 })
 

@@ -116,6 +116,21 @@ const dropOutput = (id: string) => {
   if (box?.timer) clearTimeout(box.timer)
   outboxes.delete(id)
 }
+
+/** Pending batched output goes to a direct browser viewer only (core gets attach replay). */
+const flushPendingToViewer = (id: string) => {
+  const box = outboxes.get(id)
+  if (!box) return
+  if (box.timer) clearTimeout(box.timer)
+  box.timer = null
+  if (!box.bytes) {
+    outboxes.delete(id)
+    return
+  }
+  const data = box.chunks.length === 1 ? box.chunks[0]! : Buffer.concat(box.chunks)
+  outboxes.delete(id)
+  sessions.get(id)?.viewer?.output(data)
+}
 /** Every id opened since the daemon started: `once` opens one only the first time. */
 const opened = new Set<string>()
 
@@ -420,7 +435,7 @@ export const registerTerminal = (rpc: Rpc) => {
     const id = p.string(params, 'id', 64)
     const session = sessions.get(id)
     if (!session) throw new MethodError('not_found', 'No such terminal.')
-    dropOutput(id)
+    flushPendingToViewer(id)
     const cols = p.int(params, 'cols', 10, 500)
     const rows = p.int(params, 'rows', 5, 200)
     if (session.cols !== cols || session.rows !== rows) resize(session, cols, rows)
