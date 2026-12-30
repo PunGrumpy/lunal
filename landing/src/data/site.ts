@@ -37,19 +37,20 @@ export const students = '/students/'
 export const terms = '/terms/'
 export const privacy = '/privacy/'
 export const refund = '/refund/'
+export const deleteAccount = '/delete-account/'
 // The core API. The pricing page reads the live Self-host price from it.
 export const api = import.meta.env.PUBLIC_API_URL || 'https://api.lunal.cloud/api'
 
 // Buying: the button checks Clerk's session (the same instance as the app, so
 // the sign-in is shared across lunal.cloud). Signed out goes to the app's login
-// and back; signed in goes straight to Polar's checkout. The key is public, as
-// in web/.env.production.
+// and back; signed in goes to the checkout for their country (Tiun's or
+// Polar's). The key is public, as in web/.env.production.
 export const clerkKey = import.meta.env.PUBLIC_CLERK_PUBLISHABLE_KEY || 'pk_live_Y2xlcmsubHVuYWwuY2xvdWQk'
 // Set it when the app's VITE_CLERK_PROXY_URL is, to the same address, or the sign-in isn't shared.
 export const clerkProxyUrl = import.meta.env.PUBLIC_CLERK_PROXY_URL || ''
 
 // The Self-host price the page is built with, in cents: the charged price
-// (Polar's) and the crossed-out one (the database's selfhost.originalCents).
+// (Polar's or Tiun's) and the crossed-out one (the database's selfhost.originalCents).
 // The page swaps in the live pair from the API when it answers.
 export const selfHostPrice = { amount: 499, currency: 'usd', original: 4999 }
 
@@ -108,7 +109,10 @@ export const faq = [
 ]
 
 export const nav = [
+  { label: 'Agents', href: `${home}#agents` },
   { label: 'Features', href: `${home}#features` },
   { label: 'Pricing', href: pricing },
+  { label: 'Students', href: students },
   { label: 'Changelog', href: changelog },
+  { label: 'FAQ', href: `${home}#faq` },
 ]

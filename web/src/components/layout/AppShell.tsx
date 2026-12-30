@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from 're
 import { Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
 import { IconMenu, IconPanelLeftOpen } from '@/icons'
 import StudentDialog from '@/components/billing/StudentDialog'
+import TiunLicenseSync from '@/components/billing/TiunLicenseSync'
 import Sidebar from '@/components/layout/Sidebar'
 import CommandPaletteHost, { openCommandPalette, openThreadSearch } from '@/components/layout/CommandPalette'
 import SettingsSidebar from '@/components/settings/SettingsSidebar'
@@ -261,6 +262,7 @@ export default function AppShell() {
         </div>
       </div>
       <StudentDialog />
+      <TiunLicenseSync />
       <QuickInputHost />
       <CommandPaletteHost onOpen={closeDrawer} />
     </div>
